@@ -1,0 +1,331 @@
+body {
+    margin: 0;
+    height: 100vh;
+    height: 100dvh;
+    display: grid;
+    place-items: center;
+    background: #b6aea6;
+}
+
+.wall, body::after {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    pointer-events: none;
+}
+
+.wall {
+    z-index: -1;
+}
+
+body::after {
+    content: "";
+    background: var(--light, transparent);
+}
+
+.carpet {
+    width: min(90vw, 127.63vh, 2252px);
+    width: min(90vw, 127.63dvh, 2252px);
+    height: auto;
+}
+
+/* Follow the woven edges inside the image's transparent margins. */
+.trace {
+    position: relative;
+    width: min(81vw, 115vh, 2030px);
+    width: min(81vw, 115dvh, 2030px);
+    aspect-ratio: 2252 / 1588;
+    display: grid;
+    place-items: center;
+    align-content: center;
+    background: rgb(255 246 221 / 32%);
+    box-shadow: 0 0 9px rgb(75 51 35 / 18%), inset 0 0 20px rgb(98 70 40 / 10%);
+    text-align: center;
+    font: 500 clamp(16px, 3vmin, 28px)/1.35 "Courier New", monospace;
+}
+
+.trace > * {
+    position: relative;
+    z-index: 1;
+    color: var(--ink, #30221b);
+}
+
+.trace h1 {
+    margin: 0;
+    font-size: 3.5em;
+    line-height: 1;
+    letter-spacing: -0.055em;
+    font-weight: 700;
+}
+
+.trace p { margin: 0.4em 0 1.2em; }
+.trace a { font-size: 0.85em; font-weight: 400; text-underline-offset: 0.24em; }
+
+.rug {
+    position: relative;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.carpet { display: block; aspect-ratio: 2252 / 1588; }
+
+.dust {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    touch-action: pinch-zoom;
+}
+
+
+button {
+    border: 0;
+    padding: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.weave { display: block; cursor: default; touch-action: pinch-zoom; -webkit-tap-highlight-color: transparent; }
+.face { display: block; position: relative; }
+.fold {
+    position: absolute;
+    bottom: 0;
+    right: 0;
+    width: calc(100% * 480 / 1126);
+    pointer-events: none;
+    filter: drop-shadow(-3px -4px 5px #1f120a66);
+}
+.weave:not(.vacuuming):has(.fold:not([hidden])) { cursor: grab; }
+.weave:not(.vacuuming):has(.fold:not([hidden])) .dust { pointer-events: none; }
+.weave:not(.vacuuming):has(.fold:not([hidden])):active { cursor: grabbing; }
+.weave.vacuuming { cursor: url('/vacuum.svg') 24 33, grabbing; }
+
+.caption {
+    position: absolute;
+    z-index: 1;
+    top: 99%;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 96vw;
+    text-align: center;
+    font: clamp(12px, 1.8vmin, 16px)/1.4 "Courier New", monospace;
+    color: var(--ink, #30221b);
+}
+
+.timer { opacity: 0; }
+.timer:not(:empty) { opacity: 0.8; margin-inline: 0.5em; }
+.notice { display: block; }
+
+@media (prefers-reduced-motion: no-preference) {
+    .timer { transition: opacity 1.5s; }
+}
+
+@media (max-height: 540px) {
+    .caption { top: 96%; }
+}
+
+.profiles {
+    position: fixed;
+    z-index: 1;
+    inset-inline: 0;
+    bottom: max(0px, env(safe-area-inset-bottom));
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink, #30221b);
+    font: 14px "Courier New", monospace;
+    pointer-events: none;
+}
+
+.profiles a {
+    padding: 14px;
+    color: inherit;
+    pointer-events: auto;
+    text-underline-offset: 3px;
+    text-decoration-color: color-mix(in srgb, currentColor 50%, transparent);
+}
+
+.profiles a:hover { text-decoration-color: currentColor; }
+
+body:has(dialog[open]) .rug { visibility: hidden; }
+
+dialog {
+    position: fixed;
+    inset: 0;
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    padding: 106px 4vw max(54px, calc(48px + env(safe-area-inset-bottom)));
+    border: 0;
+    background: transparent;
+    color: var(--ink, #30221b);
+    font: clamp(14px, 2vmin, 18px) "Courier New", monospace;
+}
+dialog[open] { display: grid; place-items: safe center; }
+dialog::backdrop { background: transparent; }
+.collection-count {
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding-inline: 14px;
+    line-height: 44px;
+    text-align: center;
+    touch-action: manipulation;
+    user-select: none;
+}
+.collection-count:focus-visible {
+    outline: none;
+    text-decoration: underline dotted;
+    text-underline-offset: .3em;
+}
+.granny {
+    position: absolute;
+    top: 52px;
+    inset-inline: 4vw;
+    max-width: 62ch;
+    margin: auto;
+    font-size: clamp(13px, 1.8vmin, 16px);
+    line-height: 1.25;
+    text-align: center;
+    text-wrap: balance;
+    opacity: .88;
+}
+@media (min-width: 600px) {
+    dialog { padding-top: 98px; }
+}
+@media (max-height: 540px), (max-width: 360px) {
+    dialog { grid-template-rows: minmax(0, 1fr); }
+    .collection { max-height: 100%; overflow-y: auto; overflow-x: hidden; }
+}
+.preview:empty { opacity: 0; }
+.close {
+    position: absolute;
+    top: 8px;
+    right: 12px;
+    width: 44px;
+    height: 44px;
+    font-size: 30px;
+}
+
+.collection {
+    scrollbar-width: none;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: clamp(16px, 4vmin, 42px) min(2vw, 48px);
+    max-width: 1080px;
+}
+.collection::-webkit-scrollbar { display: none; }
+.collection.scrollable {
+    --edges: linear-gradient(to bottom, transparent, black var(--fade-top),
+        black calc(100% - var(--fade-bottom)), transparent);
+    -webkit-mask-image: var(--edges);
+    mask-image: var(--edges);
+}
+.collection button {
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+}
+.preview {
+    position: relative;
+    width: min(45vw, 49dvh, 500px);
+    aspect-ratio: 1126 / 794;
+    transform: rotate(var(--tilt));
+    filter: drop-shadow(1px 4px 3px #24150855);
+}
+.preview canvas { display: block; width: 100%; }
+.preview::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--light, transparent);
+    mask: var(--photo, none) center / var(--photo-size, 100%) no-repeat;
+}
+.collection button:only-child .preview { width: min(72vw, 79dvh, 570px); }
+.collection button[aria-pressed=true] span:last-child { text-decoration: underline; text-underline-offset: 4px; }
+.collection button:nth-child(odd) { --tilt: -0.65deg; }
+.collection button:nth-child(even) { --tilt: 0.55deg; }
+.collection button.moving { z-index: 1; }
+.collection button:hover span:last-child { text-decoration: underline; text-underline-offset: 4px; }
+
+@media (max-aspect-ratio: 3/4) {
+    .collection { row-gap: 6vh; }
+    .collection button:only-child .preview { width: 82vw; }
+}
+/* Keep five or six rugs in two rows on wide screens, three on phones. */
+.collection:has(button:nth-child(5)) {
+    --tile: min(28vw, max(106px, calc(67dvh - 145px)), 340px);
+    --gap: min(2vw, 24px);
+    width: calc(3 * var(--tile) + 2 * var(--gap));
+    gap: clamp(12px, 3vmin, 32px) var(--gap);
+}
+.collection:has(button:nth-child(5)) .preview { width: var(--tile); }
+
+@media (max-aspect-ratio: 1/1) {
+    .collection:has(button:nth-child(5)) {
+        --tile: min(43vw, max(106px, calc(44dvh - 118px)), 490px);
+        width: calc(2 * var(--tile) + var(--gap));
+    }
+}
+
+/* The missing-carpet scene shares the wall and lighting with the live rug. */
+.fallen[hidden] { display: none; }
+.fallen { position: absolute; }
+.fallen:not(.settled) > *, body:has(.fallen:not([hidden])) .timer { display: none; }
+body:has(.fallen:not([hidden])) { overflow: hidden; }
+.weave { transform-origin: 5% 7%; }
+.rehang { font-size: .85em; text-decoration: underline; text-underline-offset: .24em; }
+
+.collection:has(button:nth-child(7)) {
+    --tile: min(21vw, max(90px, calc(67dvh - 145px)), 250px);
+    width: calc(4 * var(--tile) + 3 * var(--gap));
+}
+@media (max-aspect-ratio: 1/1) {
+    .collection:has(button:nth-child(7)) {
+        --tile: min(43vw, max(88px, calc(33dvh - 104px)), 450px);
+        width: calc(2 * var(--tile) + var(--gap));
+    }
+}
+
+/* Scroll the rugs independently of the count and the two profile links. */
+dialog:has(.collection button:nth-child(9)) { grid-template-rows: minmax(0, 1fr); }
+.collection:has(button:nth-child(9)) {
+    width: 100%;
+    max-height: 100%;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    align-items: start;
+    --gap: 2%;
+    --columns: 4;
+    font-size: clamp(13px, 1.7vmin, 16px);
+    line-height: 1.2;
+}
+.collection:has(button:nth-child(9)) button {
+    width: calc(102% / var(--columns) - 2%);
+    min-width: 0;
+    gap: 4px;
+    overflow-wrap: anywhere;
+}
+.collection:has(button:nth-child(9)) .preview { width: 100%; }
+@media (max-width: 850px) {
+    .collection:has(button:nth-child(9)) { --columns: 3; }
+}
+@media (max-width: 540px) {
+    .collection:has(button:nth-child(9)) { --columns: 2; }
+}
+
+
+/* Allow vertical swipes on the wall without preventing gallery scrolling. */
+body:has(.rug):not(:has(dialog[open])) { touch-action: pinch-zoom; }
+@media (min-width: 1050px) {
+    .collection:has(button:nth-child(17)) { --columns: 5; }
+}
