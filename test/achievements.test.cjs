@@ -56,13 +56,17 @@ test('visible stillness resets separately from accumulated viewing time', () => 
     assert.deepEqual([...rugs], ['elder','tv']);
 });
 
-test('clean distinct rugs, including all six originals', () => {
+test('clean any six distinct rugs across visits', () => {
     const {open, rugs} = visitor();
     for (const id of ['home','home','amber']) open().cleaned(id);
     assert(!rugs.has('tidy'));
-    for (const id of ['lost','malachite','midnight','graphite']) open().cleaned(id);
+    for (const id of ['lost','spring','retro','retro']) open().cleaned(id);
+    open().cleaned();
     assert(rugs.has('tidy') && !rugs.has('restorer'));
-    open().cleaned('azure');
+    open().cleaned('dawn');
+    assert(rugs.has('restorer'));
+    rugs.delete('restorer');
+    open().cleaned();
     assert(rugs.has('restorer'));
 });
 
@@ -92,5 +96,28 @@ test('desktop konami accepts shift, layout changes and missing physical codes', 
         keydown({key: 'Shift'});
         for (const key of pair) keydown({key});
         assert.equal(rugs.has('retro'), !['ab', 'xa'].includes(pair), pair);
+    }
+});
+
+test('touch konami tolerates diagonals, small stray taps and drifting final taps', () => {
+    const {open, rugs} = visitor();
+    const {touchInput} = open();
+    for (const [x, y] of [[0,-15],[50,-36],[3,4],[-44,38],[0,70],
+        [-40,50],[55,0],[-60,0],[40,-50]]) touchInput(x, y, true);
+    touchInput(16, 10, true);
+    assert(!rugs.has('retro'));
+    touchInput(-18, 8, false);
+    assert(rugs.has('retro'));
+});
+
+test('touch konami rejects wrong directions and reversed final taps', () => {
+    for (const wrong of [true, false]) {
+        const {open, rugs} = visitor();
+        const {touchInput} = open();
+        for (const [x, y] of [[0,-50],[0,-50],[0,50],[0,50],[-50,0],[50,0],
+            [wrong ? 50 : -50, 0],[50,0]]) touchInput(x, y, true);
+        touchInput(0, 0, wrong);
+        touchInput(0, 0, !wrong);
+        assert(!rugs.has('retro'));
     }
 });

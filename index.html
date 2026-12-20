@@ -17,12 +17,12 @@
     <meta property="og:image:height" content="640">
     <meta property="og:image:alt" content="аватар nukeolay — чёрно-белый портрет на фоне красного ковра">
     <meta name="twitter:card" content="summary">
-    <link rel="stylesheet" href="/scene.css?v=10">
+    <link rel="stylesheet" href="/scene.css?v=14">
     <script src="/light.js"></script>
-    <script defer src="/locale.js?v=5"></script>
+    <script defer src="/locale.js?v=7"></script>
     <script defer src="/fall.js"></script>
-    <script defer src="/achievements.js?v=2"></script>
-    <script defer src="/carpet.js?v=13"></script>
+    <script defer src="/achievements.js?v=4"></script>
+    <script defer src="/carpet.js?v=20"></script>
 </head>
 <body>
     <img class="wall" src="/wall.webp" alt="" sizes="100vmax"
@@ -51,11 +51,13 @@
             <span class="notice" role="status"></span>
         </div>
     </main>
+    <img class="touch-vacuum" src="/vacuum.svg" width="48" height="48" alt="" hidden>
     <dialog>
         <button type="button" class="collection-count"></button>
+        <button type="button" class="reasons" aria-expanded="false" aria-controls="rugs"></button>
         <div class="granny" role="status" aria-atomic="true"></div>
         <button type="button" class="close">×</button>
-        <div class="collection"></div>
+        <div class="collection" id="rugs"></div>
         <footer class="profiles">
             <a data-reward="graphite" href="https://github.com/nukeolay" target="_blank" rel="noopener noreferrer">github</a>
             <span aria-hidden="true">·</span>

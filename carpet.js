@@ -61,6 +61,7 @@ const available = id => id === 'home' || read('unlocked.' + id) === '1';
 const words = () => translations[document.documentElement.lang];
 const rugName = id => words()[id] || translations.en[id] || id;
 const pendingRewards = new Set();
+const notices = Object.keys(sources).filter(id => available(id) && read('fresh.' + id) === 'pending');
 const selected = read('selected');
 let current = Object.hasOwn(sources, selected) && available(selected) ? selected : 'home';
 const awards = createAchievements({read, save, unlock, available});
@@ -76,18 +77,35 @@ function caption() {
     carpet.alt = current === 'home' ? text.carpet : rugName(current);
 }
 
+function rememberReward(id) {
+    save('unlocked.' + id, '1');
+    save('fresh.' + id, 'pending');
+    notices.push(id);
+}
+
+// Keep the name visible when switching between the wall and the collection.
+function showNotice() {
+    clearTimeout(noticeTimeout);
+    notice.textContent = '';
+    const id = notices[0];
+    if (!id || pendingRewards.has(id) || document.hidden || closing ||
+        (!ready && !fallen.classList.contains('settled'))) return;
+    const target = dialog.open ? hint : notice;
+    if (dialog.open) clearHint();
+    target.textContent = words().unlocked + ' · ' + rugName(id);
+    noticeTimeout = setTimeout(() => {
+        if (target === notice || !hintId) target.textContent = '';
+        if (read('fresh.' + id) === 'pending') save('fresh.' + id, 'new');
+        notices.shift();
+        showNotice();
+    }, 4500);
+}
+
 function unlock(id) {
     if (available(id)) return;
-    save('unlocked.' + id, '1');
-    if (dialog.open) {
-        if (!closing) renderCollection(new Set([id]));
-        return;
-    }
-    if (ready) {
-        clearTimeout(noticeTimeout);
-        notice.textContent = words().unlocked;
-        noticeTimeout = setTimeout(() => { notice.textContent = ''; }, 4500);
-    }
+    rememberReward(id);
+    if (dialog.open && !closing) renderCollection(new Set([id]));
+    if (notices.length === 1) showNotice();
 }
 
 // Composite the dust before tinting the fabric, just as on the wall.
@@ -129,6 +147,21 @@ function photoScale(id) {
 }
 
 const collection = dialog.querySelector('.collection');
+const reasons = dialog.querySelector('.reasons');
+function setReasons(visible) {
+    reasons.setAttribute('aria-expanded', visible);
+    reasons.textContent = visible ? words().hideReasons : words().showReasons;
+    collection.classList.toggle('explained', visible);
+    updateCollectionEdges();
+}
+reasons.onclick = () => {
+    if (closing) return;
+    const top = collection.getBoundingClientRect().top;
+    const anchor = [...collection.children].find(item => item.getBoundingClientRect().bottom > top);
+    const before = anchor?.getBoundingClientRect().top;
+    setReasons(!collection.classList.contains('explained'));
+    if (anchor) collection.scrollTop += anchor.getBoundingClientRect().top - before;
+};
 function updateCollectionEdges() {
     if (!dialog.open) return;
     const {scrollTop, scrollHeight, clientHeight} = collection;
@@ -162,8 +195,18 @@ function renderCollection(reveal = new Set()) {
         const preview = document.createElement('span');
         preview.className = 'preview';
         const label = document.createElement('span');
+        label.className = 'rug-name';
         label.textContent = rugName(id);
-        button.append(preview, label);
+        const reason = document.createElement('small');
+        reason.textContent = text.reasons[id];
+        button.append(preview, label, reason);
+        if (['pending', 'new'].includes(read('fresh.' + id))) {
+            button.classList.add('fresh');
+            const prefix = document.createElement('span');
+            prefix.className = 'fresh-prefix';
+            prefix.textContent = text.unlocked + ' · ';
+            label.prepend(prefix);
+        }
         button.setAttribute('aria-pressed', id === current);
         button.onclick = () => closeCollection(id);
         if (animate && reveal.has(id)) button.style.opacity = '0';
@@ -222,7 +265,7 @@ async function moveCarpet(opening) {
         {transform: `translate(0, 0) scale(1) rotate(${getComputedStyle(preview).getPropertyValue('--tilt')})`,
             filter: getComputedStyle(preview).filter},
     ], options);
-    const others = dialog.querySelectorAll('.collection button:not(.moving), .moving span:last-child, .profiles, .close, .collection-count');
+    const others = dialog.querySelectorAll('.collection button:not(.moving), .moving .rug-name, .moving small, .profiles, .close, .collection-count, .reasons');
     const fades = Array.from(others, element => element.animate([
         {opacity: 0}, {opacity: 0, offset: 0.26}, {opacity: 1},
     ], options));
@@ -237,9 +280,10 @@ async function moveCarpet(opening) {
 
 function showCollection() {
     stopHint();
-    notice.textContent = '';
+    setReasons(false);
     renderCollection();
     dialog.showModal();
+    showNotice();
     flight = moveCarpet(true);
     if (!discovered) {
         discovered = true;
@@ -261,6 +305,7 @@ async function closeCollection(id = current) {
     if (current !== id) {
         current = id;
         save('selected', id);
+        save('fresh.' + id, 'seen');
         awards.changed();
         await loadCarpet();
         const preview = dialog.querySelector(`[data-rug="${id}"] .preview`);
@@ -275,7 +320,7 @@ async function closeCollection(id = current) {
 let rewardTimer;
 function earnReward(id) {
     if (available(id)) return;
-    save('unlocked.' + id, '1');
+    rememberReward(id);
     pendingRewards.add(id);
     // A background tab or a blocked popup may never take focus.
     clearTimeout(rewardTimer);
@@ -289,6 +334,7 @@ async function revealRewards() {
     const rewards = new Set(pendingRewards);
     pendingRewards.clear();
     renderCollection(rewards);
+    showNotice();
 }
 
 for (const link of dialog.querySelectorAll('a[data-reward]')) {
@@ -299,11 +345,13 @@ for (const link of dialog.querySelectorAll('a[data-reward]')) {
 }
 window.addEventListener('focus', revealRewards);
 document.addEventListener('visibilitychange', revealRewards);
+document.addEventListener('visibilitychange', showNotice);
 window.addEventListener('pageshow', revealRewards);
 
 dialog.addEventListener('close', () => {
     clearTimeout(rewardTimer);
     pendingRewards.clear();
+    showNotice();
     syncClock();
 });
 dialog.addEventListener('cancel', event => {
@@ -316,7 +364,9 @@ dialog.addEventListener('click', event => {
 window.addEventListener('languagechange', () => {
     clearHint();
     caption();
+    setReasons(collection.classList.contains('explained'));
     if (dialog.open) renderCollection();
+    showNotice();
 });
 function checkNight() {
     if (!document.hidden && document.documentElement.hasAttribute('data-night')) unlock('midnight');
@@ -486,6 +536,7 @@ async function loadCarpet() {
     lastDustUpdate = Date.now();
     canvas.hidden = !paintDust(ctx, carpet, scaleX, scaleY, cleanedAt, lastDustUpdate);
     ready = true;
+    showNotice();
     scheduleHint(8000);
     syncClock();
 }
@@ -651,10 +702,12 @@ function measureCorner() {
 }
 
 function atCorner(event, rect) {
-    const reach = Math.min(54, Math.max(34, rect.width * 0.06));
+    const touch = event.pointerType === 'touch';
+    const reach = Math.min(54, Math.max(touch ? 52 : 34, rect.width * 0.06));
+    const margin = touch ? 24 : 16;
     const dx = rect.right - event.clientX - edgeX * rect.width / width;
     const dy = rect.bottom - event.clientY - edgeY * rect.height / height;
-    return dx >= -16 && dy >= -16 && Math.hypot(dx, dy) <= reach;
+    return dx >= -margin && dy >= -margin && Math.hypot(dx, dy) <= reach;
 }
 
 // Cache the weave so individual threads stay fixed to the fabric during a drag.
@@ -721,7 +774,6 @@ function bend(depth) {
 async function dropCarpet() {
     ready = false;
     syncClock();
-    const firstDrop = !available('lost');
     unlock('lost');
     stopHint();
     fallen.hidden = false;
@@ -738,13 +790,12 @@ async function dropCarpet() {
     fallen.classList.add('settled');
     rehang.disabled = false;
     rehang.focus({preventScroll: true});
-    if (firstDrop) notice.textContent = words().unlocked + ' · ' + rugName('lost');
+    showNotice();
 }
 
 rehang.onclick = () => {
     fallen.hidden = true;
     fallen.classList.remove('settled');
-    notice.textContent = '';
     weave.style.visibility = '';
     weave.inert = false;
     if (!reducedMotion.matches) {
@@ -754,6 +805,7 @@ rehang.onclick = () => {
         ], { duration: 400, easing: 'ease-out' });
     }
     ready = true;
+    showNotice();
     refreshDust();
     weave.focus({preventScroll: true});
     syncClock();
@@ -786,6 +838,48 @@ function isTug(time) {
     return travel >= Math.min(85, Math.max(36, corner.width * 0.1));
 }
 
+const touchVacuum = document.querySelector('.touch-vacuum');
+function positionVacuum(x, y) {
+    const left = Math.max(0, Math.min(innerWidth - 48, x - 24));
+    const top = y >= 72 ? y - 72 : y + 24;
+    touchVacuum.style.transform = `translate(${left}px, ${top}px)`;
+}
+
+// A single touch swipe belongs to konami. Keep its path until a hold or
+// a return stroke makes it clear that the visitor is vacuuming.
+let pendingStroke;
+function startVacuum() {
+    weave.classList.add('vacuuming');
+    if (!pendingStroke) return;
+    gesture = null;
+    const last = pendingStroke.points.at(-1);
+    positionVacuum(last?.clientX ?? pendingStroke.x, last?.clientY ?? pendingStroke.y);
+    touchVacuum.hidden = false;
+    for (const point of pendingStroke.points) clean(point);
+    pendingStroke = null;
+}
+
+function moveStroke(event) {
+    if (!pendingStroke) {
+        if (!touchVacuum.hidden) positionVacuum(event.clientX, event.clientY);
+        return clean(event);
+    }
+    const stroke = pendingStroke;
+    const dx = event.clientX - stroke.x;
+    const dy = event.clientY - stroke.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance > 8) clearTimeout(stroke.timer);
+    stroke.points.push(event);
+    if (distance > stroke.reach) {
+        stroke.reach = distance;
+        stroke.dx = dx;
+        stroke.dy = dy;
+    } else if (stroke.reach >= 80 &&
+        dx * stroke.dx + dy * stroke.dy < (stroke.reach - 80) * stroke.reach) {
+        startVacuum();
+    }
+}
+
 function movePointer(event) {
     if (pointer === null) {
         if (event.pointerType === 'mouse' && ready && !dialog.open) {
@@ -796,7 +890,7 @@ function movePointer(event) {
         return;
     }
     if (event.pointerId !== pointer || !ready) return;
-    if (!corner) return clean(event);
+    if (!corner) return moveStroke(event);
     const dx = corner.x - event.clientX;
     const dy = corner.y - event.clientY;
     const distance = (dx + dy) / 2;
@@ -811,12 +905,15 @@ function movePointer(event) {
     }
 }
 
-weave.addEventListener('pointerdown', event => {
-    if (!ready || !event.isPrimary || event.button !== 0 || pointer !== null) return;
-    stopHint();
+// A fingertip can land just beyond the transparent margin of the image.
+document.addEventListener('pointerdown', event => {
+    if (!ready || dialog.open || !event.isPrimary || event.button !== 0 || pointer !== null) return;
     const rect = weave.getBoundingClientRect();
+    const grab = atCorner(event, rect);
+    if (!weave.contains(event.target) && !(event.pointerType === 'touch' && grab)) return;
+    stopHint();
     dragged = false;
-    if (atCorner(event, rect)) {
+    if (grab) {
         corner = {x: event.clientX, y: event.clientY, width: rect.width, distance: 0};
         moveFold(20 * width / rect.width, 200);
     } else {
@@ -829,7 +926,12 @@ weave.addEventListener('pointerdown', event => {
     }
     pointer = event.pointerId;
     weave.setPointerCapture(pointer);
-    if (!corner) weave.classList.add('vacuuming');
+    if (corner) return;
+    if (event.pointerType !== 'touch') return startVacuum();
+    pendingStroke = {
+        x: event.clientX, y: event.clientY, reach: 0, points: [],
+        timer: setTimeout(startVacuum, 280),
+    };
 });
 weave.addEventListener('pointermove', movePointer);
 weave.addEventListener('pointerleave', () => {
@@ -842,10 +944,18 @@ weave.addEventListener('pointerup', event => {
         if (corner.distance >= Math.min(76, corner.width * 0.1)) showCollection();
         else if (corner.moved) awards.folded();
     }
+    endPointer(event);
 });
-weave.addEventListener('lostpointercapture', event => {
+weave.addEventListener('pointercancel', endPointer);
+weave.addEventListener('lostpointercapture', endPointer);
+function endPointer(event) {
     if (event.pointerId !== pointer) return;
+    if (pendingStroke) {
+        clearTimeout(pendingStroke.timer);
+        pendingStroke = null;
+    }
     weave.classList.remove('vacuuming');
+    touchVacuum.hidden = true;
     pointer = null;
     scheduleHint();
     if (corner) {
@@ -855,8 +965,10 @@ weave.addEventListener('lostpointercapture', event => {
     }
     if (!dragged) return;
     finishStroke();
-});
+}
 
+// Recheck saved cleanups even if every rug has since gathered dust.
+awards.cleaned();
 // The old clean marker and a uniform full-coverage timestamp both prove a past cleanup.
 for (const id of Object.keys(sources)) {
     const history = read('dust.' + id);
@@ -882,20 +994,29 @@ for (const name of ['pointermove', 'pointerdown', 'keydown', 'wheel']) {
 
 document.addEventListener('keydown', awards.keydown);
 
-// On touchscreens swipe on the wall, then tap the left (b) and right (a) halves.
+// Observe both the wall and the rug without taking over the vacuum or corner drag.
 let gesture;
 document.addEventListener('pointerdown', event => {
-    if (event.pointerType === 'touch' && event.isPrimary && !dialog.open && ready) {
-        gesture = {id: event.pointerId, x: event.clientX, y: event.clientY};
-    }
+    if (event.pointerType !== 'touch') return;
+    gesture = event.isPrimary && !corner && !dialog.open && ready
+        ? {id: event.pointerId, x: event.clientX, y: event.clientY, dx: 0, dy: 0}
+        : null;
 });
-document.addEventListener('pointerup', event => {
+function trackSwipe(event) {
     if (gesture?.id !== event.pointerId) return;
     const dx = event.clientX - gesture.x, dy = event.clientY - gesture.y;
+    // A finger can slide back a little just before lift-off.
+    if (dx * dx + dy * dy > gesture.dx ** 2 + gesture.dy ** 2) {
+        gesture.dx = dx;
+        gesture.dy = dy;
+    }
+}
+document.addEventListener('pointermove', trackSwipe);
+document.addEventListener('pointerup', event => {
+    if (gesture?.id !== event.pointerId) return;
+    trackSwipe(event);
+    if (ready && !dialog.open) awards.touchInput(gesture.dx, gesture.dy, gesture.x < innerWidth / 2);
     gesture = null;
-    if (Math.hypot(dx, dy) < 12) awards.input(event.clientX < innerWidth / 2 ? 'b' : 'a');
-    else if (Math.abs(dx) > Math.abs(dy)) awards.input(dx < 0 ? '←' : '→');
-    else awards.input(dy < 0 ? '↑' : '↓');
 });
 document.addEventListener('pointercancel', () => { gesture = null; });
 
@@ -956,7 +1077,7 @@ count.addEventListener('click', event => {
     if (closing) return;
     taps = event.timeStamp - lastTap > 1000 ? 1 : taps + 1;
     lastTap = event.timeStamp;
-    if (taps === 7) unlock('coder');
+    if (taps === 7 && !available('coder')) return unlock('coder');
     showHint();
 });
 

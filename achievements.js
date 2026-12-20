@@ -1,6 +1,5 @@
 // The caller owns persistence and the collection UI. All dates use the visitor's clock.
 function createAchievements({read, save, unlock, available}) {
-    const originals = ['home', 'malachite', 'midnight', 'amber', 'graphite', 'azure'];
     const calendar = {
         '12-31': 'newyear', '1-1': 'newyear', '3-1': 'spring',
         '4-1': 'fool', '2-29': 'leap',
@@ -46,18 +45,39 @@ function createAchievements({read, save, unlock, available}) {
 
     function cleaned(id) {
         const rugs = new Set((read('cleaned') || '').split(',').filter(Boolean));
-        if (!rugs.has(id)) {
+        if (id && !rugs.has(id)) {
             rugs.add(id);
             save('cleaned', [...rugs].join(','));
         }
         if (rugs.size >= 3) unlock('tidy');
-        if (originals.every(name => rugs.has(name))) unlock('restorer');
+        if (rugs.size >= 6) unlock('restorer');
     }
 
+    const sequence = '↑↑↓↓←→←→ba';
     function input(symbol) {
-        const sequence = '↑↑↓↓←→←→ba';
-        code = (code + symbol).slice(-sequence.length);
-        if (code === sequence) unlock('retro');
+        code += symbol;
+        // Keep a partial restart, e.g. three up swipes still end with two.
+        while (!sequence.startsWith(code)) code = code.slice(1);
+        if (code === sequence) {
+            unlock('retro');
+            code = '';
+        }
+    }
+
+    function touchInput(dx, dy, left) {
+        const expected = sequence[code.length];
+        const distance = Math.hypot(dx, dy);
+        if (distance <= 24 && (expected === 'b' || expected === 'a')) {
+            input(left ? 'b' : 'a');
+            return;
+        }
+        if (distance < 12) return;
+        const horizontal = dx < 0 ? '←' : '→';
+        const vertical = dy < 0 ? '↑' : '↓';
+        // Near a diagonal either axis is plausible. Prefer the expected one.
+        if (expected === vertical && Math.abs(dy) >= .65 * Math.abs(dx)) input(vertical);
+        else if (expected === horizontal && Math.abs(dx) >= .65 * Math.abs(dy)) input(horizontal);
+        else input(Math.abs(dx) > Math.abs(dy) ? horizontal : vertical);
     }
 
     const arrows = {ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→'};
@@ -72,7 +92,7 @@ function createAchievements({read, save, unlock, available}) {
     }
 
     return {
-        visit, watch, cleaned, input, keydown,
+        visit, watch, cleaned, input, keydown, touchInput,
         activity() { idleSince = null; },
         changed() { count('restless', 20); },
         folded() { count('curious', 10); },
