@@ -17,14 +17,20 @@
     <meta property="og:image:height" content="640">
     <meta property="og:image:alt" content="аватар nukeolay — чёрно-белый портрет на фоне красного ковра">
     <meta name="twitter:card" content="summary">
-    <link rel="stylesheet" href="/scene.css?v=14">
+    <link rel="stylesheet" href="/scene.css?v=15">
     <script src="/light.js"></script>
-    <script defer src="/locale.js?v=7"></script>
+    <script defer src="/locale.js?v=9"></script>
     <script defer src="/fall.js"></script>
     <script defer src="/achievements.js?v=4"></script>
-    <script defer src="/carpet.js?v=20"></script>
+    <script defer src="/carpet.js?v=25"></script>
 </head>
 <body>
+    <!--
+        ну и зачем ты сюда полез?
+        я же для тебя подсказки придумывала.
+        ладно, раз уж нашёл записку, открой /#iznanka
+        — бабушка
+    -->
     <img class="wall" src="/wall.webp" alt="" sizes="100vmax"
          srcset="/images/wall-960.webp 960w, /images/wall-1536.webp 1536w,
                  /images/wall-2160.webp 2160w, /wall.webp 3360w">
@@ -45,6 +51,10 @@
                 <canvas class="dust" width="1126" height="794" aria-hidden="true"></canvas>
             </span>
             <canvas class="fold" width="480" height="480" aria-hidden="true" hidden></canvas>
+            <span class="reverse" aria-hidden="true">
+                <canvas width="1126" height="794"></canvas>
+                <span class="letter"></span>
+            </span>
         </button>
         <div class="caption">
             <span class="timer" role="timer"></span>

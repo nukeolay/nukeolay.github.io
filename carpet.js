@@ -1,4 +1,4 @@
-const carpet = document.querySelector('.carpet');
+let carpet = document.querySelector('.carpet');
 
 const canvas = document.querySelector('.dust');
 const ctx = canvas.getContext('2d');
@@ -7,6 +7,8 @@ const fallen = document.querySelector('.fallen');
 const rehang = fallen.querySelector('.rehang');
 const notice = document.querySelector('.notice');
 const weave = document.querySelector('.weave');
+const letter = weave.querySelector('.letter');
+let turned = false;
 function rugPhotos(id, width) {
     const path = '/images/' + id;
     return {
@@ -42,6 +44,7 @@ const sources = {
     leap: rugPhotos('leap', 1536),
     sisyphus: rugPhotos('sisyphus', 1536),
     tv: rugPhotos('tv', 1536),
+    hacker: rugPhotos('hacker', 1536),
 };
 const memory = new Map();
 
@@ -61,6 +64,7 @@ const available = id => id === 'home' || read('unlocked.' + id) === '1';
 const words = () => translations[document.documentElement.lang];
 const rugName = id => words()[id] || translations.en[id] || id;
 const pendingRewards = new Set();
+let hintId, grannyTimer;
 const notices = Object.keys(sources).filter(id => available(id) && read('fresh.' + id) === 'pending');
 const selected = read('selected');
 let current = Object.hasOwn(sources, selected) && available(selected) ? selected : 'home';
@@ -71,14 +75,18 @@ let ready = false;
 
 function caption() {
     const text = words();
+    weave.classList.toggle('turnable', current === 'coder');
+    letter.textContent = current === 'coder' ? text.letter : '';
     fallen.querySelector('p').textContent = text.missing;
     rehang.textContent = text.rehang;
     weave.setAttribute('aria-label', (current === 'home' ? text.carpet : rugName(current)) + ' · ' + text.collection);
+    if (turned) weave.setAttribute('aria-label', text.letter + ' · ' + text.turnBack);
     carpet.alt = current === 'home' ? text.carpet : rugName(current);
 }
 
 function rememberReward(id) {
     save('unlocked.' + id, '1');
+    if (hintId === id) clearHint();
     save('fresh.' + id, 'pending');
     notices.push(id);
 }
@@ -108,13 +116,15 @@ function unlock(id) {
     if (notices.length === 1) showNotice();
 }
 
-// Composite the dust before tinting the fabric, just as on the wall.
+// Keep the clean photo separate from the preview canvas, which includes dust.
+const previewPhotos = new WeakMap();
 async function makePreview(id, container) {
     const active = id === current && ready;
     // A resize can switch the wall's srcset just as the collection opens.
     const image = active && carpet.complete && carpet.naturalWidth ? carpet : new Image();
     if (image !== carpet) {
         image.src = active ? (carpet.currentSrc || carpet.src) : sources[id].preview;
+        if (!active) previewPhotos.set(container, image);
         await image.decode();
     }
     const preview = document.createElement('canvas');
@@ -226,7 +236,7 @@ function renderCollection(reveal = new Set()) {
     updateCollectionEdges();
     count.textContent = items.length + ' / ' + Object.keys(sources).length;
     count.setAttribute('aria-label', count.textContent + ' · ' + granny().label);
-    if (hintId && available(hintId)) clearHint();
+    clearUnlockedHint();
 
     // Keep the old rugs in place visually as the grid changes its row count.
     for (const {button, rect} of existing.values()) {
@@ -294,7 +304,9 @@ function showCollection() {
 
 // Keep keyboard and assistive activation without treating a tap as a shortcut.
 weave.onclick = event => {
-    if (ready && event.detail === 0) showCollection();
+    if (turned) {
+        if (returnTap || event.detail === 0) turnCarpet(false);
+    } else if (ready && event.detail === 0) showCollection();
 };
 async function closeCollection(id = current) {
     if (closing || !dialog.open) return;
@@ -302,16 +314,26 @@ async function closeCollection(id = current) {
     clearHint();
     taps = 0;
     await flight;
+    let loading;
     if (current !== id) {
+        const preview = dialog.querySelector(`[data-rug="${id}"] .preview`);
+        let photo = previewPhotos.get(preview);
+        // The label may be tapped while the thumbnail is still loading.
+        if (photo && !preview.firstChild) {
+            try { await photo.decode(); }
+            catch { photo = null; }
+        }
         current = id;
         save('selected', id);
         save('fresh.' + id, 'seen');
         awards.changed();
-        await loadCarpet();
-        const preview = dialog.querySelector(`[data-rug="${id}"] .preview`);
-        if (preview && ready) await makePreview(id, preview);
+        loading = loadCarpet(photo);
+        if (!photo) {
+            await loading;
+            if (preview && ready) await makePreview(id, preview);
+        }
     }
-    await moveCarpet(false);
+    await Promise.all([moveCarpet(false), loading]);
     dialog.close();
     closing = false;
 }
@@ -385,7 +407,7 @@ function syncClock(event) {
         visitTime += now - lastTick;
         total += now - lastTick;
     }
-    const running = event?.type !== 'pagehide' && !document.hidden && !dialog.open && ready;
+    const running = event?.type !== 'pagehide' && !document.hidden && !dialog.open && ready && !turned;
     lastTick = running ? now : null;
     if (!running || total - saved >= 5000) {
         total = Math.max(total, Number(read('time')) || 0);
@@ -514,21 +536,46 @@ document.addEventListener('visibilitychange', refreshDust);
 window.addEventListener('pageshow', refreshDust);
 setInterval(refreshDust, 60000);
 
-async function loadCarpet() {
+// Upgrade in the background. A late or failed download must never replace a
+// newer choice, reset the dust mask or interrupt an ongoing gesture.
+async function sharpenCarpet(photo, source) {
+    const full = photo.cloneNode(false);
+    full.srcset = source.srcset;
+    full.src = source.src;
+    try { await full.decode(); }
+    catch { return; }
+    if (carpet !== photo) return;
+    full.alt = photo.alt;
+    photo.replaceWith(full);
+    carpet = full;
+}
+
+async function loadCarpet(photo) {
     const id = current;
     ready = false;
     ctx.clearRect(0, 0, width, height);
     caption();
     const source = sources[id];
-    carpet.srcset = source.srcset;
-    carpet.src = source.src;
+    if (photo) {
+        for (const {name, value} of carpet.attributes) {
+            if (name !== 'src' && name !== 'srcset') photo.setAttribute(name, value);
+        }
+        carpet.replaceWith(photo);
+        carpet = photo;
+    } else {
+        carpet.srcset = source.srcset;
+        carpet.src = source.src;
+    }
     // The new photos have smaller margins. Keep the woven area aligned with saved brush strokes.
     [scaleX, scaleY] = photoScale(id);
     carpet.style.transform = `scale(${scaleX}, ${scaleY})`;
+    if (photo) sharpenCarpet(photo, source);
     const times = await loadHistory(id);
     if (id !== current) return;
-    try { await carpet.decode(); }
-    catch { if (!carpet.naturalWidth) return; }
+    if (!photo) {
+        try { await carpet.decode(); }
+        catch { if (!carpet.naturalWidth) return; }
+    }
     if (id !== current) return;
 
     cleanedAt.set(times);
@@ -597,11 +644,29 @@ function finishStroke() {
 }
 
 brush.scale(mask.width / width, mask.height / height);
+function brushPoint(event, rect) {
+    let {clientX, clientY} = event;
+    if (event.pointerType === 'touch') {
+        // The nozzle centre is (24, 33) in the 48px SVG, just like the mouse cursor.
+        clientX = Math.max(24, Math.min(innerWidth - 24, clientX));
+        const top = Math.max(33, rect.top + rect.height * .065);
+        const bottom = rect.bottom - rect.height * .065;
+        // Reduce the finger offset near the screen edge on short landscape displays.
+        const extra = Math.max(0, bottom + 39 - innerHeight);
+        const progress = Math.max(0, Math.min(1, (clientY - innerHeight + 80) / 80));
+        clientY = Math.max(top, Math.min(bottom, clientY - 39 + extra * progress));
+        touchVacuum.style.transform = `translate(${clientX - 24}px, ${clientY - 33}px)`;
+    }
+    return {
+        x: (clientX - rect.left) * width / rect.width,
+        y: (clientY - rect.top) * height / rect.height,
+    };
+}
+
 function clean(event) {
     if (event.pointerId !== pointer) return;
     const rect = weave.getBoundingClientRect();
-    const x = (event.clientX - rect.left) * width / rect.width;
-    const y = (event.clientY - rect.top) * height / rect.height;
+    const {x, y} = brushPoint(event, rect);
     if (!dragged && Math.hypot(x - previous.x, y - previous.y) * rect.width / width < 5) return;
     if (!dragged && !startedClean && previous.x >= 40 && previous.x <= width * 0.16 &&
         previous.y >= 40 && previous.y <= height * 0.2) unlock('lefty');
@@ -641,7 +706,7 @@ function stopHint() {
 
 function scheduleHint(delay = 25000 + Math.random() * 15000) {
     stopHint();
-    if (discovered || !ready || !touchScreen.matches || reducedMotion.matches ||
+    if (discovered || !ready || turned || !touchScreen.matches || reducedMotion.matches ||
         document.hidden || dialog.open || pointer !== null) return;
 
     hintTimer = setTimeout(() => {
@@ -729,6 +794,71 @@ function backingPattern() {
 }
 
 let backing;
+function turnCarpet(showBack) {
+    turned = showBack;
+    returnTap = false;
+    if (turned) {
+        stopHint();
+        moveFold(0);
+        const fabric = weave.querySelector('.reverse canvas').getContext('2d');
+        fabric.save();
+        fabric.clearRect(0, 0, width, height);
+        fabric.translate(width, 0);
+        fabric.scale(-1, 1);
+        fabric.drawImage(carpet, width * (1 - scaleX) / 2, height * (1 - scaleY) / 2,
+            width * scaleX, height * scaleY);
+        fabric.globalCompositeOperation = 'source-atop';
+        fabric.fillStyle = '#a18e7477';
+        fabric.fillRect(0, 0, width, height);
+        fabric.fillStyle = backing ??= backingPattern();
+        fabric.fillRect(0, 0, width, height);
+        fabric.restore();
+        unlock('hacker');
+    }
+    weave.classList.toggle('turned', turned);
+    caption();
+    syncClock();
+}
+
+// Both fingertips must move away from each other. A stationary second
+// finger, a two-finger pan or a cancelled gesture must not earn the rug.
+const fingers = new Map();
+let returnTap = false;
+weave.addEventListener('pointerdown', event => {
+    if (turned) {
+        returnTap = event.isPrimary && fingers.size === 0;
+        return;
+    }
+    if (!ready || current !== 'coder' || event.pointerType !== 'touch') return;
+    if (event.isPrimary) fingers.clear();
+    fingers.set(event.pointerId, {x: event.clientX, y: event.clientY, dx: 0, dy: 0});
+    if (fingers.size === 2) {
+        if (pointer !== null) finishPointer();
+        gesture = null;
+        for (const point of fingers.values()) {
+            point.x += point.dx;
+            point.y += point.dy;
+            point.dx = point.dy = 0;
+        }
+    }
+});
+weave.addEventListener('pointermove', event => {
+    const finger = fingers.get(event.pointerId);
+    if (!finger || turned) return;
+    finger.dx = event.clientX - finger.x;
+    finger.dy = event.clientY - finger.y;
+    if (fingers.size !== 2) return;
+    const [a, b] = fingers.values();
+    const x = b.x - a.x, y = b.y - a.y;
+    const distance = Math.hypot(x, y);
+    if (distance < 1) return;
+    const first = -(a.dx * x + a.dy * y) / distance;
+    const second = (b.dx * x + b.dy * y) / distance;
+    if (first >= 12 && second >= 12 && first + second >= 54) turnCarpet(true);
+});
+weave.addEventListener('pointerup', event => fingers.delete(event.pointerId));
+weave.addEventListener('pointercancel', () => fingers.clear());
+
 function bend(depth) {
     foldDepth = depth;
     if (depth <= 0) {
@@ -839,11 +969,6 @@ function isTug(time) {
 }
 
 const touchVacuum = document.querySelector('.touch-vacuum');
-function positionVacuum(x, y) {
-    const left = Math.max(0, Math.min(innerWidth - 48, x - 24));
-    const top = y >= 72 ? y - 72 : y + 24;
-    touchVacuum.style.transform = `translate(${left}px, ${top}px)`;
-}
 
 // A single touch swipe belongs to konami. Keep its path until a hold or
 // a return stroke makes it clear that the visitor is vacuuming.
@@ -852,18 +977,13 @@ function startVacuum() {
     weave.classList.add('vacuuming');
     if (!pendingStroke) return;
     gesture = null;
-    const last = pendingStroke.points.at(-1);
-    positionVacuum(last?.clientX ?? pendingStroke.x, last?.clientY ?? pendingStroke.y);
     touchVacuum.hidden = false;
     for (const point of pendingStroke.points) clean(point);
     pendingStroke = null;
 }
 
 function moveStroke(event) {
-    if (!pendingStroke) {
-        if (!touchVacuum.hidden) positionVacuum(event.clientX, event.clientY);
-        return clean(event);
-    }
+    if (!pendingStroke) return clean(event);
     const stroke = pendingStroke;
     const dx = event.clientX - stroke.x;
     const dy = event.clientY - stroke.y;
@@ -882,7 +1002,7 @@ function moveStroke(event) {
 
 function movePointer(event) {
     if (pointer === null) {
-        if (event.pointerType === 'mouse' && ready && !dialog.open) {
+        if (event.pointerType === 'mouse' && ready && !turned && !dialog.open) {
             const rect = weave.getBoundingClientRect();
             if (atCorner(event, rect)) moveFold(20 * width / rect.width, 200);
             else moveFold(0, 320);
@@ -907,7 +1027,7 @@ function movePointer(event) {
 
 // A fingertip can land just beyond the transparent margin of the image.
 document.addEventListener('pointerdown', event => {
-    if (!ready || dialog.open || !event.isPrimary || event.button !== 0 || pointer !== null) return;
+    if (!ready || turned || dialog.open || !event.isPrimary || event.button !== 0 || pointer !== null) return;
     const rect = weave.getBoundingClientRect();
     const grab = atCorner(event, rect);
     if (!weave.contains(event.target) && !(event.pointerType === 'touch' && grab)) return;
@@ -919,10 +1039,7 @@ document.addEventListener('pointerdown', event => {
     } else {
         startedClean = canvas.hidden;
         radius = Math.max(50, 24 * width / rect.width);
-        previous = {
-            x: (event.clientX - rect.left) * width / rect.width,
-            y: (event.clientY - rect.top) * height / rect.height,
-        };
+        previous = brushPoint(event, rect);
     }
     pointer = event.pointerId;
     weave.setPointerCapture(pointer);
@@ -949,7 +1066,9 @@ weave.addEventListener('pointerup', event => {
 weave.addEventListener('pointercancel', endPointer);
 weave.addEventListener('lostpointercapture', endPointer);
 function endPointer(event) {
-    if (event.pointerId !== pointer) return;
+    if (event.pointerId === pointer) finishPointer();
+}
+function finishPointer() {
     if (pendingStroke) {
         clearTimeout(pendingStroke.timer);
         pendingStroke = null;
@@ -998,7 +1117,7 @@ document.addEventListener('keydown', awards.keydown);
 let gesture;
 document.addEventListener('pointerdown', event => {
     if (event.pointerType !== 'touch') return;
-    gesture = event.isPrimary && !corner && !dialog.open && ready
+    gesture = event.isPrimary && !corner && !turned && !dialog.open && ready
         ? {id: event.pointerId, x: event.clientX, y: event.clientY, dx: 0, dy: 0}
         : null;
 });
@@ -1024,17 +1143,27 @@ document.addEventListener('pointercancel', () => { gesture = null; });
 const secret = '#view-source';
 console.info('> ' + location.href.split('#')[0] + secret);
 function checkSecret() {
-    if (location.hash === secret) {
-        unlock('coder');
-        history.replaceState(null, '', location.pathname + location.search);
-    }
+    if (location.hash === secret) unlock('coder');
+    else if (location.hash === '#iznanka') unlock('hacker');
+    else return;
+    history.replaceState(null, '', location.pathname + location.search);
 }
 checkSecret();
 window.addEventListener('hashchange', checkSecret);
 const count = dialog.querySelector('.collection-count');
 const hint = dialog.querySelector('.granny');
 const granny = () => grannyLines[document.documentElement.lang];
-let hintId, grannyTimer;
+
+function clearUnlockedHint() {
+    if (hintId && available(hintId)) clearHint();
+}
+
+// Another tab can earn the rug while this clue is still on screen.
+window.addEventListener('storage', event => {
+    if (hintId && event.key === 'rug.v1.unlocked.' + hintId) clearUnlockedHint();
+});
+window.addEventListener('pageshow', clearUnlockedHint);
+document.addEventListener('visibilitychange', clearUnlockedHint);
 
 function clearHint() {
     clearTimeout(grannyTimer);
@@ -1056,6 +1185,9 @@ function nextHint() {
     }
     hintId = choices[Math.floor(Math.random() * choices.length)];
     save(key, [...seen, hintId].join(','));
+    if (hintId === 'hacker' && navigator.maxTouchPoints >= 2 && available('coder')) {
+        return lines.reverseHint;
+    }
     return locked.length ? lines[hintId] : lines.done[hintId];
 }
 
